@@ -50,6 +50,7 @@ namespace METANOIA.Infrastructure
             services.AddScoped<IGoogleCalendarSyncService, GoogleCalendarSyncService>();
             services.AddScoped<GoogleOAuthClient>();
             services.AddScoped<IProjectRepository, ProjectRepository>();
+            services.AddScoped<IProjectArchiveGuard, ProjectArchiveGuard>();
             services.AddScoped<IProjectService, ProjectService>();
             services.AddScoped<IClientRepository, ClientRepository>();
             services.AddScoped<IClientService, ClientService>();
@@ -123,6 +124,7 @@ namespace METANOIA.Infrastructure
             // Member tự xếp lịch cho việc nhóm (dùng chung ScheduleSlot) và dọn slot khi việc đổi người hoặc thành viên rời nhóm
             services.AddScoped<IGroupScheduleService, GroupScheduleService>();
             services.AddScoped<GroupSlotCleanup>();
+            services.AddScoped<GroupArchiveWorkflow>();
             services.AddHttpClient();
 
             return services;

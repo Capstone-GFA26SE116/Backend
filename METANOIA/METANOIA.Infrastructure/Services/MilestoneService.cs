@@ -22,16 +22,19 @@ namespace METANOIA.Infrastructure.Services
 
         private readonly IMilestoneRepository _milestoneRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
-        public MilestoneService(IMilestoneRepository milestoneRepository, IUnitOfWork unitOfWork)
+        public MilestoneService(IMilestoneRepository milestoneRepository, IUnitOfWork unitOfWork, IProjectArchiveGuard archiveGuard)
         {
             _milestoneRepository = milestoneRepository;
             _unitOfWork = unitOfWork;
+            _archiveGuard = archiveGuard;
         }
 
         public async Task<IReadOnlyList<MilestoneDto>> GetMilestonesAsync(Guid userId, Guid projectId, CancellationToken cancellationToken = default)
         {
             await EnsureProjectOwnedAsync(userId, projectId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, projectId, cancellationToken);
 
             var milestones = await _milestoneRepository.GetByProjectIdAsync(projectId, cancellationToken);
             return milestones.Select(ToDto).ToList();
@@ -40,6 +43,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<MilestoneDto> GetMilestoneAsync(Guid userId, Guid milestoneId, CancellationToken cancellationToken = default)
         {
             var milestone = await GetOwnedMilestoneAsync(userId, milestoneId, cancellationToken);
+            await _archiveGuard.EnsureMilestoneProjectActiveAsync(userId, milestoneId, cancellationToken);
             return ToDto(milestone);
         }
 
@@ -65,6 +69,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<MilestoneDto> UpdateMilestoneAsync(Guid userId, Guid milestoneId, MilestoneRequestDto request, CancellationToken cancellationToken = default)
         {
             var milestone = await GetOwnedMilestoneAsync(userId, milestoneId, cancellationToken);
+            await _archiveGuard.EnsureMilestoneProjectActiveAsync(userId, milestoneId, cancellationToken);
             ValidateRequest(request);
             await EnsureOrderIndexFreeAsync(milestone.ProjectId, request.OrderIndex, milestoneId, cancellationToken);
 

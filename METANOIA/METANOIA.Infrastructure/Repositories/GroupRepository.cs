@@ -69,6 +69,12 @@ namespace METANOIA.Infrastructure.Repositories
             return _context.GroupMembers.CountAsync(m => m.GroupId == groupId, cancellationToken);
         }
 
+        public Task<int> CountOwnedActiveGroupsAsync(Guid ownerId, CancellationToken cancellationToken = default)
+        {
+            return _context.WorkGroups.CountAsync(
+                g => g.OwnerId == ownerId && g.Status == GroupStatuses.Active, cancellationToken);
+        }
+
         public Task<int> CountLeadersAsync(Guid groupId, CancellationToken cancellationToken = default)
         {
             return _context.GroupMembers.CountAsync(m => m.GroupId == groupId && m.Role == GroupRoles.Leader, cancellationToken);

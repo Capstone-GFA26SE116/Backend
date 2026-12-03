@@ -13,6 +13,11 @@ namespace METANOIA.Application.Interfaces.Repositories
             Guid userId, string? name, string? status, Guid? clientId, CancellationToken cancellationToken = default);
 
         Task<Project?> GetByIdForUserAsync(Guid projectId, Guid userId, CancellationToken cancellationToken = default);
+        Task<Project?> GetWithArchiveDataAsync(Guid projectId, Guid userId, CancellationToken cancellationToken = default);
+        Task<bool> IsActiveForUserAsync(Guid projectId, Guid userId, CancellationToken cancellationToken = default);
+        Task<bool> TaskBelongsToActiveProjectAsync(Guid taskId, Guid userId, CancellationToken cancellationToken = default);
+        Task<bool> SubTaskBelongsToActiveProjectAsync(Guid subTaskId, Guid userId, CancellationToken cancellationToken = default);
+        Task<bool> MilestoneBelongsToActiveProjectAsync(Guid milestoneId, Guid userId, CancellationToken cancellationToken = default);
 
         Task<Project?> GetWithProgressDataAsync(Guid projectId, Guid userId, CancellationToken cancellationToken = default);
 

@@ -20,6 +20,8 @@ namespace METANOIA.Infrastructure.Services
         private readonly IGroupProgressService _progress;
         private readonly IGroupNotifier _notifier;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly GroupArchiveWorkflow _archiveWorkflow;
+        private readonly IPlanLimitService _planLimits;
 
         public AdminGroupService(
             IAdminGroupRepository adminGroups,
@@ -27,7 +29,9 @@ namespace METANOIA.Infrastructure.Services
             IGroupWorkRepository work,
             IGroupProgressService progress,
             IGroupNotifier notifier,
-            IUnitOfWork unitOfWork)
+            IUnitOfWork unitOfWork,
+            GroupArchiveWorkflow archiveWorkflow,
+            IPlanLimitService planLimits)
         {
             _adminGroups = adminGroups;
             _groups = groups;
@@ -35,6 +39,8 @@ namespace METANOIA.Infrastructure.Services
             _progress = progress;
             _notifier = notifier;
             _unitOfWork = unitOfWork;
+            _archiveWorkflow = archiveWorkflow;
+            _planLimits = planLimits;
         }
 
         public async Task<PagedResultDto<AdminGroupListItemDto>> SearchAsync(
@@ -105,11 +111,21 @@ namespace METANOIA.Infrastructure.Services
             }
 
             var archiving = newStatus == GroupStatuses.Archived;
+            if (archiving)
+            {
+                await _archiveWorkflow.ArchiveAsync(group, adminId, "AdminArchived", $"Archived. Lý do: {reason}", cancellationToken);
+                return await BuildDetailAsync(groupId, cancellationToken);
+            }
+
             var oldStatus = group.Status;
-            group.Status = newStatus;
-            await _work.AddActivityAsync(GroupRules.Log(groupId, adminId, GroupEntityTypes.Group, groupId,
-                archiving ? "AdminArchived" : "AdminRestored", oldStatus, $"{newStatus}. Lý do: {reason}"), cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _planLimits.EnsureCanCreateProjectOrGroupAsync(group.OwnerId, cancellationToken);
+                group.Status = newStatus;
+                await _work.AddActivityAsync(GroupRules.Log(groupId, adminId, GroupEntityTypes.Group, groupId,
+                    "AdminRestored", oldStatus, $"{newStatus}. Lý do: {reason}"), cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }, cancellationToken);
 
             // Báo cho Leader biết vì sao nhóm của họ bị đổi trạng thái (gửi sau khi đã lưu, lỗi gửi không làm hỏng thao tác)
             var title = archiving ? "Nhóm đã bị quản trị viên lưu trữ" : "Nhóm đã được quản trị viên khôi phục";

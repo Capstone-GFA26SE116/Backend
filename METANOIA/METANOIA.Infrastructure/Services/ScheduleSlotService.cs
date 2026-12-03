@@ -26,6 +26,7 @@ namespace METANOIA.Infrastructure.Services
         private readonly IScheduleJobService _jobService;
         private readonly ITaskProgressService _progress;
         private readonly IGroupScheduleService _groupSchedule;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
         public ScheduleSlotService(
             IScheduleSlotRepository slotRepository,
@@ -33,7 +34,8 @@ namespace METANOIA.Infrastructure.Services
             IUnitOfWork unitOfWork,
             IScheduleJobService jobService,
             ITaskProgressService progress,
-            IGroupScheduleService groupSchedule)
+            IGroupScheduleService groupSchedule,
+            IProjectArchiveGuard archiveGuard)
         {
             _slotRepository = slotRepository;
             _logRepository = logRepository;
@@ -41,6 +43,7 @@ namespace METANOIA.Infrastructure.Services
             _jobService = jobService;
             _progress = progress;
             _groupSchedule = groupSchedule;
+            _archiveGuard = archiveGuard;
         }
 
         public async Task<IReadOnlyList<ScheduleSlotDto>> GetSlotsAsync(Guid userId, Guid taskId, CancellationToken cancellationToken = default)
@@ -60,6 +63,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<ScheduleSlotDto> CreateSlotAsync(Guid userId, Guid taskId, ScheduleSlotRequestDto request, CancellationToken cancellationToken = default)
         {
             await EnsureTaskOwnedAsync(userId, taskId, cancellationToken);
+            await _archiveGuard.EnsureTaskProjectActiveAsync(userId, taskId, cancellationToken);
             ValidateRequest(request);
             await ValidateReferencesAsync(userId, taskId, request, cancellationToken);
 
@@ -114,6 +118,8 @@ namespace METANOIA.Infrastructure.Services
             {
                 return await _groupSchedule.UpdateSlotAsync(userId, slot, request, cancellationToken);
             }
+
+            await _archiveGuard.EnsureTaskProjectActiveAsync(userId, slot.TaskId!.Value, cancellationToken);
 
             ValidateRequest(request);
             await ValidateReferencesAsync(userId, slot.TaskId!.Value, request, cancellationToken);
@@ -172,6 +178,8 @@ namespace METANOIA.Infrastructure.Services
             {
                 return await _groupSchedule.CancelSlotAsync(userId, slot, cancellationToken);
             }
+
+            await _archiveGuard.EnsureTaskProjectActiveAsync(userId, slot.TaskId!.Value, cancellationToken);
 
             if (slot.Status == CancelledStatus)
             {

@@ -27,6 +27,8 @@ namespace METANOIA.Application.Interfaces.Repositories
         // Hạn mức của gói Active (một truy vấn); null nếu người dùng không có gói Active
         Task<PlanLimits?> GetActivePlanLimitsAsync(Guid userId, CancellationToken cancellationToken = default);
 
+        Task LockUserForProjectLimitAsync(Guid userId, CancellationToken cancellationToken = default);
+
         Task<UserSubscription?> GetByPaymentIdAsync(Guid paymentId, CancellationToken cancellationToken = default);
 
         // Gói Scheduled đầu tiên của user đã đến ngày bắt đầu

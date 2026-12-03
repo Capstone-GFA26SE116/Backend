@@ -42,6 +42,13 @@ namespace METANOIA.Test
         private static async Task<HttpResponseMessage> CreateProjectAsync(HttpClient client, string name) =>
             await client.PostAsJsonAsync("/api/projects", new ProjectRequestDto { Name = name });
 
+        private static async Task<GroupDto> CreateGroupAsync(HttpClient client, string name)
+        {
+            var response = await client.PostAsJsonAsync("/api/groups", new GroupRequestDto { Name = name });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<GroupDto>())!;
+        }
+
         private static async Task<Guid> NewProjectAsync(HttpClient client, string name)
         {
             var response = await CreateProjectAsync(client, name);
@@ -84,8 +91,8 @@ namespace METANOIA.Test
 
             Assert.Equal(HttpStatusCode.BadRequest, fourth.StatusCode);
             var message = await ErrorAsync(fourth);
-            Assert.Contains("3 dự án", message);
-            Assert.Contains("nâng cấp", message);
+            Assert.Contains("project and group limit", message);
+            Assert.Contains("upgrade your subscription", message);
         }
 
         [Fact]
@@ -145,6 +152,58 @@ namespace METANOIA.Test
 
             Assert.Equal(HttpStatusCode.BadRequest, (await CreateProjectAsync(a, "A4")).StatusCode);
             Assert.Equal(HttpStatusCode.Created, (await CreateProjectAsync(b, "B1")).StatusCode);
+        }
+
+        [Fact]
+        public async Task ProjectsAndOwnedGroupsShareTheLimit_AndArchiveReleasesASlot()
+        {
+            using var factory = new ApiFactory();
+            var (client, userId) = await LoginAsync(factory);
+            await UsePlanAsync(factory, userId, projectLimit: 3, storageMb: 100);
+            await NewProjectAsync(client, "P1");
+            await NewProjectAsync(client, "P2");
+            var group = await CreateGroupAsync(client, "G1");
+
+            var usage = (await client.GetFromJsonAsync<PlanUsageDto>("/api/me/usage"))!;
+            Assert.Equal(2, usage.PersonalProjectsUsed);
+            Assert.Equal(1, usage.OwnedGroupsUsed);
+            Assert.Equal(3, usage.TotalProjectsUsed);
+            Assert.Equal(0, usage.RemainingProjects);
+            Assert.Equal(2, usage.ProjectsUsed); // legacy field remains personal project usage
+
+            Assert.Equal(HttpStatusCode.BadRequest, (await CreateProjectAsync(client, "blocked project")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/groups", new GroupRequestDto { Name = "blocked group" })).StatusCode);
+
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/groups/{group.Id}/archive", null)).StatusCode);
+            await NewProjectAsync(client, "P3 after archive");
+
+            // Restoring a group consumes the shared slot too.
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/groups/{group.Id}/restore", null)).StatusCode);
+        }
+
+        [Fact]
+        public async Task JoiningAnotherUsersGroupDoesNotConsumeOwnedGroupLimit()
+        {
+            using var factory = new ApiFactory();
+            var (member, memberAuth) = await TestHelpers.LoginAsync(factory, "limit-member");
+            var (owner, _) = await TestHelpers.LoginAsync(factory, "limit-owner");
+            var memberId = memberAuth.UserId;
+            await UsePlanAsync(factory, memberId, projectLimit: 1, storageMb: 100);
+            var group = await CreateGroupAsync(owner, "Owned by other user");
+            var invite = await owner.PostAsJsonAsync($"/api/groups/{group.Id}/invitations", new GroupInvitationRequestDto
+            {
+                Email = memberAuth.Email,
+                Role = "Member"
+            });
+            Assert.Equal(HttpStatusCode.Created, invite.StatusCode);
+            var invitations = await member.GetFromJsonAsync<List<GroupInvitationDto>>("/api/group-invitations");
+            var pending = Assert.Single(invitations!, item => item.GroupId == group.Id);
+            Assert.Equal(HttpStatusCode.OK, (await member.PostAsync($"/api/group-invitations/{pending.Id}/accept", null)).StatusCode);
+
+            var usage = (await member.GetFromJsonAsync<PlanUsageDto>("/api/me/usage"))!;
+            Assert.Equal(0, usage.OwnedGroupsUsed);
+            Assert.Equal(0, usage.TotalProjectsUsed);
+            await NewProjectAsync(member, "Still has one slot");
         }
 
         [Fact]
@@ -232,6 +291,7 @@ namespace METANOIA.Test
             await UsePlanAsync(factory, userId, projectLimit: 5, storageMb: 10, name: "Pro");
             var p1 = await NewProjectAsync(client, "P1");
             var archived = await NewProjectAsync(client, "P2");
+            await CreateGroupAsync(client, "Owned group");
             await client.PostAsync($"/api/projects/{archived}/archive", null);
             await UploadAsync(client, p1, 2048);
 
@@ -239,6 +299,10 @@ namespace METANOIA.Test
 
             Assert.StartsWith("Pro", usage.PlanName);
             Assert.Equal(1, usage.ProjectsUsed);        // không tính dự án lưu trữ và dự án mặc định
+            Assert.Equal(1, usage.PersonalProjectsUsed);
+            Assert.Equal(1, usage.OwnedGroupsUsed);
+            Assert.Equal(2, usage.TotalProjectsUsed);
+            Assert.Equal(3, usage.RemainingProjects);
             Assert.Equal(5, usage.ProjectLimit);
             Assert.Equal(2048, usage.StorageUsedBytes);
             Assert.Equal(10, usage.StorageLimitMb);

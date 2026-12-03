@@ -17,12 +17,24 @@ namespace METANOIA.Infrastructure.Services
         private readonly IProjectRepository _projectRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IPlanLimitService _planLimits;
+        private readonly IScheduleChangeLogRepository _changeLogs;
+        private readonly IScheduleJobService _scheduleJobs;
+        private readonly TimeProvider _timeProvider;
 
-        public ProjectService(IProjectRepository projectRepository, IUnitOfWork unitOfWork, IPlanLimitService planLimits)
+        public ProjectService(
+            IProjectRepository projectRepository,
+            IUnitOfWork unitOfWork,
+            IPlanLimitService planLimits,
+            IScheduleChangeLogRepository changeLogs,
+            IScheduleJobService scheduleJobs,
+            TimeProvider timeProvider)
         {
             _projectRepository = projectRepository;
             _unitOfWork = unitOfWork;
             _planLimits = planLimits;
+            _changeLogs = changeLogs;
+            _scheduleJobs = scheduleJobs;
+            _timeProvider = timeProvider;
         }
 
         public async Task<IReadOnlyList<ProjectWithClientDto>> GetProjectsAsync(Guid userId, bool includeArchived, CancellationToken cancellationToken = default)
@@ -53,7 +65,6 @@ namespace METANOIA.Infrastructure.Services
         public async Task<ProjectDto> CreateProjectAsync(Guid userId, ProjectRequestDto request, CancellationToken cancellationToken = default)
         {
             await ValidateRequestAsync(userId, request, cancellationToken);
-            await _planLimits.EnsureCanCreateProjectAsync(userId, cancellationToken);
 
             var project = new Project
             {
@@ -64,17 +75,21 @@ namespace METANOIA.Infrastructure.Services
             };
             ApplyRequest(project, request);
 
-            await _projectRepository.AddAsync(project, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _planLimits.EnsureCanCreateProjectOrGroupAsync(userId, cancellationToken);
+                await _projectRepository.AddAsync(project, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }, cancellationToken);
 
             return ToDto(project);
         }
 
         public async Task<ProjectDto> UpdateProjectAsync(Guid userId, Guid projectId, ProjectRequestDto request, CancellationToken cancellationToken = default)
         {
-            await ValidateRequestAsync(userId, request, cancellationToken);
-
             var project = await GetOwnedProjectAsync(userId, projectId, cancellationToken);
+            EnsureActive(project);
+            await ValidateRequestAsync(userId, request, cancellationToken);
             ApplyRequest(project, request);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -83,9 +98,59 @@ namespace METANOIA.Infrastructure.Services
 
         public async Task<ProjectDto> ArchiveProjectAsync(Guid userId, Guid projectId, CancellationToken cancellationToken = default)
         {
-            var project = await GetOwnedProjectAsync(userId, projectId, cancellationToken);
-            project.Status = ArchivedStatus;
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            var project = await _projectRepository.GetWithArchiveDataAsync(projectId, userId, cancellationToken)
+                ?? throw new NotFoundException("Không tìm thấy dự án.");
+            if (project.Status == ArchivedStatus)
+            {
+                return ToDto(project);
+            }
+
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var cancelledSlots = new List<Guid>();
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                foreach (var task in project.Tasks)
+                {
+                    foreach (var session in task.FocusSessions.Where(s => s.EndedAt is null))
+                    {
+                        session.EndedAt = now;
+                        session.StopReason = nameof(METANOIA.Domain.Enums.FocusStopReason.Other);
+                        session.Note = "Tự dừng vì dự án đã được lưu trữ.";
+                    }
+
+                    foreach (var slot in task.ScheduleSlots.Where(s => s.Status is "Proposed" or "Approved" or "Due" or "InProgress" or "Overrun"))
+                    {
+                        var oldStart = slot.StartTime;
+                        var oldEnd = slot.EndTime;
+                        if (slot.Status is "InProgress" or "Overrun")
+                        {
+                            StatusRules.EnsureSlot(slot.Status, "Due");
+                            slot.Status = "Due";
+                        }
+                        StatusRules.EnsureSlot(slot.Status, "Cancelled");
+                        slot.Status = "Cancelled";
+                        await _changeLogs.AddAsync(new ScheduleChangeLog
+                        {
+                            Id = Guid.NewGuid(),
+                            ScheduleSlotId = slot.Id,
+                            ChangeType = "Deleted",
+                            Source = "Manual",
+                            OldStart = oldStart,
+                            OldEnd = oldEnd,
+                            ChangedAt = now
+                        }, cancellationToken);
+                        cancelledSlots.Add(slot.Id);
+                    }
+                }
+
+                project.Status = ArchivedStatus;
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }, cancellationToken);
+
+            foreach (var slotId in cancelledSlots)
+            {
+                _scheduleJobs.CancelAllJobs(slotId);
+            }
 
             return ToDto(project);
         }
@@ -94,10 +159,15 @@ namespace METANOIA.Infrastructure.Services
         {
             var project = await GetOwnedProjectAsync(userId, projectId, cancellationToken);
 
-            // Khôi phục dự án đã lưu trữ cũng làm tăng số dự án đang hoạt động nên chịu cùng hạn mức (dự án mặc định không tính)
             if (project.Status == ArchivedStatus && !project.IsDefault)
             {
-                await _planLimits.EnsureCanCreateProjectAsync(userId, cancellationToken);
+                await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    await _planLimits.EnsureCanCreateProjectOrGroupAsync(userId, cancellationToken);
+                    project.Status = ActiveStatus;
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
+                }, cancellationToken);
+                return ToDto(project);
             }
 
             project.Status = ActiveStatus;
@@ -169,6 +239,14 @@ namespace METANOIA.Infrastructure.Services
                 && !await _projectRepository.ClientBelongsToUserAsync(clientId, userId, cancellationToken))
             {
                 throw new UserFriendlyException("Khách hàng không tồn tại.");
+            }
+        }
+
+        private static void EnsureActive(Project project)
+        {
+            if (project.Status == ArchivedStatus)
+            {
+                throw new UserFriendlyException("Archived projects are read-only. Restore the project before making changes.");
             }
         }
 

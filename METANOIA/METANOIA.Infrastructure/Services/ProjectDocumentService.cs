@@ -22,17 +22,20 @@ namespace METANOIA.Infrastructure.Services
         private readonly IFileStorage _fileStorage;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IPlanLimitService _planLimits;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
         public ProjectDocumentService(
             IProjectDocumentRepository documentRepository,
             IFileStorage fileStorage,
             IUnitOfWork unitOfWork,
-            IPlanLimitService planLimits)
+            IPlanLimitService planLimits,
+            IProjectArchiveGuard archiveGuard)
         {
             _documentRepository = documentRepository;
             _fileStorage = fileStorage;
             _unitOfWork = unitOfWork;
             _planLimits = planLimits;
+            _archiveGuard = archiveGuard;
         }
 
         public async Task<IReadOnlyList<ProjectDocumentDto>> GetDocumentsAsync(Guid userId, Guid projectId, string? search, string? tag, CancellationToken cancellationToken = default)
@@ -93,6 +96,7 @@ namespace METANOIA.Infrastructure.Services
             CancellationToken cancellationToken = default)
         {
             await EnsureProjectOwnedAsync(userId, projectId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, projectId, cancellationToken);
 
             if (sizeBytes <= 0 || sizeBytes > MaxFileBytes)
             {
@@ -123,6 +127,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<ProjectDocumentDto> CreateLinkDocumentAsync(Guid userId, Guid projectId, ProjectDocumentRequestDto request, CancellationToken cancellationToken = default)
         {
             await EnsureProjectOwnedAsync(userId, projectId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, projectId, cancellationToken);
 
             var document = new ProjectDocument
             {
@@ -144,6 +149,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<ProjectDocumentDto> UpdateDocumentAsync(Guid userId, Guid documentId, ProjectDocumentRequestDto request, CancellationToken cancellationToken = default)
         {
             var document = await GetOwnedDocumentAsync(userId, documentId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, document.ProjectId, cancellationToken);
 
             if (request.Name is not null)
             {
@@ -171,6 +177,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task DeleteDocumentAsync(Guid userId, Guid documentId, CancellationToken cancellationToken = default)
         {
             var document = await GetOwnedDocumentAsync(userId, documentId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, document.ProjectId, cancellationToken);
             var storagePath = document.StoragePath;
 
             _documentRepository.Remove(document);

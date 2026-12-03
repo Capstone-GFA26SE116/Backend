@@ -23,6 +23,8 @@ namespace METANOIA.Application.Interfaces.Repositories
 
         Task<int> CountMembersAsync(Guid groupId, CancellationToken cancellationToken = default);
 
+        Task<int> CountOwnedActiveGroupsAsync(Guid ownerId, CancellationToken cancellationToken = default);
+
         Task<int> CountLeadersAsync(Guid groupId, CancellationToken cancellationToken = default);
 
         Task<IReadOnlyList<Guid>> GetLeaderIdsAsync(Guid groupId, CancellationToken cancellationToken = default);
@@ -150,6 +152,8 @@ namespace METANOIA.Application.Interfaces.Repositories
         Task<GroupTaskChangeRequest?> GetChangeRequestAsync(Guid requestId, CancellationToken cancellationToken = default);
 
         Task<IReadOnlyList<GroupTaskChangeRequest>> GetChangeRequestsOfGroupAsync(Guid groupId, string? status, Guid? requestedById, CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyList<GroupTaskChangeRequest>> GetChangeRequestsOfGroupForUpdateAsync(Guid groupId, CancellationToken cancellationToken = default);
 
         Task<IReadOnlyList<GroupTaskChangeRequest>> GetChangeRequestsOfTaskAsync(Guid taskId, Guid? requestedById, CancellationToken cancellationToken = default);
 
