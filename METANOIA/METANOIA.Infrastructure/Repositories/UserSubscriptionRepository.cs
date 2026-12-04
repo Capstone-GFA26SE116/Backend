@@ -81,6 +81,17 @@ namespace METANOIA.Infrastructure.Repositories
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
+        public async Task LockUserForProjectLimitAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            // PostgreSQL row lock serializes create/restore quota checks per account without schema changes.
+            if (_context.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
+            {
+                await _context.Users
+                    .FromSqlInterpolated($"SELECT * FROM \"User\" WHERE \"Id\" = {userId} FOR UPDATE")
+                    .ToListAsync(cancellationToken);
+            }
+        }
+
         public Task<UserSubscription?> GetByPaymentIdAsync(Guid paymentId, CancellationToken cancellationToken = default)
         {
             return _context.UserSubscriptions.FirstOrDefaultAsync(s => s.PaymentTransactionId == paymentId, cancellationToken);

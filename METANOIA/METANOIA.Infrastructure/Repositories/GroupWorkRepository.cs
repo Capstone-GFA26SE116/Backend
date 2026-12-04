@@ -394,6 +394,14 @@ namespace METANOIA.Infrastructure.Repositories
             return await query.OrderByDescending(r => r.CreatedAt).ToListAsync(cancellationToken);
         }
 
+        public async Task<IReadOnlyList<GroupTaskChangeRequest>> GetChangeRequestsOfGroupForUpdateAsync(
+            Guid groupId, CancellationToken cancellationToken = default)
+        {
+            return await _context.GroupTaskChangeRequests
+                .Where(r => r.GroupTask.GroupId == groupId && r.Status == GroupChangeRequestStatuses.Pending)
+                .ToListAsync(cancellationToken);
+        }
+
         public async Task<IReadOnlyList<GroupTaskChangeRequest>> GetChangeRequestsOfTaskAsync(
             Guid taskId, Guid? requestedById, CancellationToken cancellationToken = default)
         {

@@ -361,7 +361,7 @@ namespace METANOIA.Test
         }
 
         [Fact]
-        public async Task Focus_ArchivedGroup_CannotStart_ButRunningSessionCanStillBeStopped()
+        public async Task Focus_ArchivedGroup_CannotStart_AndArchiveStopsRunningSession()
         {
             using var factory = new ApiFactory();
             var leader = await LoginAsync(factory, "leader");
@@ -374,10 +374,10 @@ namespace METANOIA.Test
             await leader.Client.PostAsync($"/api/groups/{group.Id}/archive", null);
             factory.Clock.Advance(TimeSpan.FromMinutes(10));
 
-            var stopped = await StopOkAsync(a, started.SessionId, "Completed");
-            Assert.Equal(10, stopped.SessionMinutes);
-            // Nhóm đã lưu trữ: giờ được ghi nhưng status không đổi
+            Assert.Equal(HttpStatusCode.Conflict, (await StopAsync(a, started.SessionId, "Completed")).StatusCode);
+            // Archive đã chốt thời gian thực tế; lịch sử task giữ nguyên trạng thái lúc archive.
             Assert.Equal("InProgress", (await GetTaskAsync(leader, task.Id)).Status);
+            Assert.Equal(HttpStatusCode.NoContent, (await a.Client.GetAsync("/api/group-focus/current")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await StartAsync(a, task.Id)).StatusCode);
         }
 

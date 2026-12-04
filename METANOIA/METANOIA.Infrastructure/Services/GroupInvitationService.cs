@@ -127,6 +127,7 @@ namespace METANOIA.Infrastructure.Services
         {
             var access = await _access.GetAccessAsync(groupId, userId, cancellationToken);
             access.RequireLeader();
+            access.RequireActive();
 
             var invitation = await _groups.GetInvitationAsync(invitationId, cancellationToken);
             if (invitation is null || invitation.GroupId != groupId)

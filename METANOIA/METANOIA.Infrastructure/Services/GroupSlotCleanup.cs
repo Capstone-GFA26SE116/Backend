@@ -79,7 +79,7 @@ namespace METANOIA.Infrastructure.Services
 
         // Người dùng rời nhóm, bị xóa khỏi nhóm hoặc hạ xuống Viewer: hủy mọi slot chưa bắt đầu của họ trong nhóm (kể cả việc giao cho người khác)
         // và dừng phiên đang chạy trong nhóm này
-        public async Task<Result> StageAllOfUserInGroupAsync(Guid groupId, Guid userId, CancellationToken cancellationToken)
+        public async Task<Result> StageAllOfUserInGroupAsync(Guid groupId, Guid userId, CancellationToken cancellationToken, string stopNote = "Người làm không còn trong nhóm.")
         {
             var result = new Result();
             var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -87,7 +87,7 @@ namespace METANOIA.Infrastructure.Services
             var running = await _work.GetRunningFocusSessionAsync(userId, cancellationToken);
             if (running is not null && running.GroupTask.GroupId == groupId && running.EndedAt is null)
             {
-                StopSession(running, now, "Người làm không còn trong nhóm.");
+                StopSession(running, now, stopNote);
                 result.StoppedSessions++;
             }
 

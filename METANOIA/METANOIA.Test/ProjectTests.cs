@@ -72,6 +72,52 @@ namespace METANOIA.Test
         }
 
         [Fact]
+        public async Task Archive_CancelsOpenScheduleAndBlocksTaskUpdates()
+        {
+            using var factory = new ApiFactory();
+            var (client, _) = await TestHelpers.LoginAsync(factory);
+            var project = await CreateAsync(client, NewProject());
+            var domainId = Guid.NewGuid();
+            await factory.SeedAsync(db => db.Domains.Add(new DomainEntities.Domain
+            {
+                Id = domainId,
+                Name = $"Dev-{Guid.NewGuid()}",
+                IsActive = true
+            }));
+
+            var taskResponse = await client.PostAsJsonAsync($"/api/projects/{project.Id}/tasks", new TaskRequestDto
+            {
+                Title = "Open task",
+                TaskType = "Flexible",
+                DomainId = domainId,
+                Deadline = new DateTimeOffset(2026, 10, 20, 17, 0, 0, TimeSpan.FromHours(7)),
+                EstimatedMinutes = 60
+            });
+            var task = (await taskResponse.Content.ReadFromJsonAsync<TaskDto>())!;
+            Assert.Equal(HttpStatusCode.Created, taskResponse.StatusCode);
+            var slotResponse = await client.PostAsJsonAsync($"/api/tasks/{task.Id}/schedule-slots", new ScheduleSlotRequestDto
+            {
+                StartTime = new DateTimeOffset(2026, 10, 10, 9, 0, 0, TimeSpan.Zero),
+                EndTime = new DateTimeOffset(2026, 10, 10, 10, 0, 0, TimeSpan.Zero),
+                IsManualOverride = true,
+                Explanation = "Archive test"
+            });
+            var slot = (await slotResponse.Content.ReadFromJsonAsync<ScheduleSlotDto>())!;
+            Assert.Equal(HttpStatusCode.Created, slotResponse.StatusCode);
+
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/projects/{project.Id}/archive", null)).StatusCode);
+
+            var archivedSlot = await client.GetFromJsonAsync<ScheduleSlotDto>($"/api/schedule-slots/{slot.Id}");
+            Assert.Equal("Cancelled", archivedSlot!.Status);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/tasks/{task.Id}", new TaskRequestDto
+            {
+                Title = "Should be blocked",
+                TaskType = "Flexible",
+                DomainId = domainId
+            })).StatusCode);
+        }
+
+        [Fact]
         public async Task OtherUsersProject_Returns404()
         {
             using var factory = new ApiFactory();

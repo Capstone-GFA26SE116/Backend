@@ -17,17 +17,20 @@ namespace METANOIA.Infrastructure.Services
         private readonly ISubTaskRepository _subTaskRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITaskProgressService _progress;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
-        public SubTaskService(ISubTaskRepository subTaskRepository, IUnitOfWork unitOfWork, ITaskProgressService progress)
+        public SubTaskService(ISubTaskRepository subTaskRepository, IUnitOfWork unitOfWork, ITaskProgressService progress, IProjectArchiveGuard archiveGuard)
         {
             _subTaskRepository = subTaskRepository;
             _unitOfWork = unitOfWork;
             _progress = progress;
+            _archiveGuard = archiveGuard;
         }
 
         public async Task<IReadOnlyList<SubTaskDto>> GetSubTasksAsync(Guid userId, Guid taskId, CancellationToken cancellationToken = default)
         {
             await EnsureTaskOwnedAsync(userId, taskId, cancellationToken);
+            await _archiveGuard.EnsureTaskProjectActiveAsync(userId, taskId, cancellationToken);
 
             var subTasks = await _subTaskRepository.GetByTaskIdAsync(taskId, cancellationToken);
             return subTasks.Select(ToDto).ToList();
@@ -36,6 +39,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<SubTaskDto> GetSubTaskAsync(Guid userId, Guid subTaskId, CancellationToken cancellationToken = default)
         {
             var subTask = await GetOwnedSubTaskAsync(userId, subTaskId, cancellationToken);
+            await _archiveGuard.EnsureSubTaskProjectActiveAsync(userId, subTaskId, cancellationToken);
             return ToDto(subTask);
         }
 
@@ -66,6 +70,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<SubTaskDto> UpdateSubTaskAsync(Guid userId, Guid subTaskId, SubTaskRequestDto request, CancellationToken cancellationToken = default)
         {
             var subTask = await GetOwnedSubTaskAsync(userId, subTaskId, cancellationToken);
+            await _archiveGuard.EnsureSubTaskProjectActiveAsync(userId, subTaskId, cancellationToken);
             ValidateRequest(request);
             await EnsureOrderIndexFreeAsync(subTask.TaskId, request.OrderIndex, subTaskId, cancellationToken);
 

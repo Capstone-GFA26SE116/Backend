@@ -33,6 +33,7 @@ namespace METANOIA.Infrastructure.Services
         private readonly GoogleSyncGate _syncGate;
         private readonly TimeProvider _timeProvider;
         private readonly ILogger<ScheduleProposalService> _logger;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
         public ScheduleProposalService(
             IAiServiceClient aiServiceClient,
@@ -44,7 +45,8 @@ namespace METANOIA.Infrastructure.Services
             IGoogleCalendarSyncService googleSync,
             GoogleSyncGate syncGate,
             TimeProvider timeProvider,
-            ILogger<ScheduleProposalService> logger)
+            ILogger<ScheduleProposalService> logger,
+            IProjectArchiveGuard archiveGuard)
         {
             _aiServiceClient = aiServiceClient;
             _context = context;
@@ -56,6 +58,7 @@ namespace METANOIA.Infrastructure.Services
             _syncGate = syncGate;
             _timeProvider = timeProvider;
             _logger = logger;
+            _archiveGuard = archiveGuard;
         }
 
         public async Task<AiScheduleProposalResponseDto> ProposeScheduleAsync(
@@ -63,6 +66,11 @@ namespace METANOIA.Infrastructure.Services
             ScheduleProposalRequestDto request,
             CancellationToken cancellationToken = default)
         {
+            foreach (var taskId in request.TaskIds.Distinct())
+            {
+                await _archiveGuard.EnsureTaskProjectActiveAsync(userId, taskId, cancellationToken);
+            }
+
             var aiRequest = new AiScheduleProposeRequestDto
             {
                 TaskIds = request.TaskIds,
@@ -94,6 +102,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<ScheduleProposalDto> ApproveProposalAsync(Guid userId, Guid proposalId, bool skipConflicts, CancellationToken cancellationToken = default)
         {
             var proposal = await LoadProposalAsync(userId, proposalId, cancellationToken);
+            await EnsureProposalProjectsActiveAsync(userId, proposal, cancellationToken);
 
             if (proposal.Status != PendingStatus)
             {
@@ -202,6 +211,7 @@ namespace METANOIA.Infrastructure.Services
             Guid userId, Guid proposalId, Guid slotId, ProposedSlotUpdateRequest request, CancellationToken cancellationToken = default)
         {
             var (_, slot) = await LoadEditableSlotAsync(userId, proposalId, slotId, cancellationToken);
+            await EnsureSlotProjectActiveAsync(userId, slot, cancellationToken);
 
             if (request.EndTime <= request.StartTime)
             {
@@ -245,6 +255,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<ScheduleSlotDto> RejectProposedSlotAsync(Guid userId, Guid proposalId, Guid slotId, CancellationToken cancellationToken = default)
         {
             var (_, slot) = await LoadEditableSlotAsync(userId, proposalId, slotId, cancellationToken);
+            await EnsureSlotProjectActiveAsync(userId, slot, cancellationToken);
 
             StatusRules.EnsureSlot(slot.Status, CancelledSlotStatus);
 
@@ -323,6 +334,22 @@ namespace METANOIA.Infrastructure.Services
                        .FirstOrDefaultAsync(p => p.Id == proposalId && p.UserId == userId, cancellationToken)
                    ?? throw new NotFoundException("Không tìm thấy bản đề xuất lịch.");
         }
+
+        private async System.Threading.Tasks.Task EnsureProposalProjectsActiveAsync(Guid userId, ScheduleProposal proposal, CancellationToken cancellationToken)
+        {
+            foreach (var taskId in proposal.ScheduleSlots
+                         .Where(s => s.Status == ProposedSlotStatus && s.TaskId.HasValue)
+                         .Select(s => s.TaskId!.Value)
+                         .Distinct())
+            {
+                await _archiveGuard.EnsureTaskProjectActiveAsync(userId, taskId, cancellationToken);
+            }
+        }
+
+        private System.Threading.Tasks.Task EnsureSlotProjectActiveAsync(Guid userId, ScheduleSlot slot, CancellationToken cancellationToken) =>
+            slot.TaskId is { } taskId
+                ? _archiveGuard.EnsureTaskProjectActiveAsync(userId, taskId, cancellationToken)
+                : System.Threading.Tasks.Task.CompletedTask;
 
         // Slot của đề xuất còn Pending và chính slot còn Proposed: điều kiện để sửa hoặc từ chối
         private async Task<(ScheduleProposal Proposal, ScheduleSlot Slot)> LoadEditableSlotAsync(

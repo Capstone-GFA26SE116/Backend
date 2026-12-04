@@ -68,6 +68,27 @@ namespace METANOIA.Infrastructure.Repositories
                 .FirstOrDefaultAsync(p => p.Id == projectId && p.UserId == userId, cancellationToken);
         }
 
+        public Task<Project?> GetWithArchiveDataAsync(Guid projectId, Guid userId, CancellationToken cancellationToken = default)
+        {
+            return _context.Projects
+                .Include(p => p.Tasks).ThenInclude(t => t.ScheduleSlots).ThenInclude(s => s.ScheduleChangeLogs)
+                .Include(p => p.Tasks).ThenInclude(t => t.ScheduleSlots).ThenInclude(s => s.ScheduleProposal)
+                .Include(p => p.Tasks).ThenInclude(t => t.FocusSessions)
+                .FirstOrDefaultAsync(p => p.Id == projectId && p.UserId == userId, cancellationToken);
+        }
+
+        public Task<bool> IsActiveForUserAsync(Guid projectId, Guid userId, CancellationToken cancellationToken = default) =>
+            _context.Projects.AnyAsync(p => p.Id == projectId && p.UserId == userId && p.Status != ArchivedStatus, cancellationToken);
+
+        public Task<bool> TaskBelongsToActiveProjectAsync(Guid taskId, Guid userId, CancellationToken cancellationToken = default) =>
+            _context.Tasks.AnyAsync(t => t.Id == taskId && t.Project.UserId == userId && t.Project.Status != ArchivedStatus, cancellationToken);
+
+        public Task<bool> SubTaskBelongsToActiveProjectAsync(Guid subTaskId, Guid userId, CancellationToken cancellationToken = default) =>
+            _context.SubTasks.AnyAsync(s => s.Id == subTaskId && s.Task.Project.UserId == userId && s.Task.Project.Status != ArchivedStatus, cancellationToken);
+
+        public Task<bool> MilestoneBelongsToActiveProjectAsync(Guid milestoneId, Guid userId, CancellationToken cancellationToken = default) =>
+            _context.Milestones.AnyAsync(m => m.Id == milestoneId && m.Project.UserId == userId && m.Project.Status != ArchivedStatus, cancellationToken);
+
         public Task<Project?> GetWithProgressDataAsync(Guid projectId, Guid userId, CancellationToken cancellationToken = default)
         {
             return _context.Projects

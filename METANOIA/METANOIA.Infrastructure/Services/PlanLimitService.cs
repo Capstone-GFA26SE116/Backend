@@ -11,32 +11,37 @@ namespace METANOIA.Infrastructure.Services
 
         private readonly IUserSubscriptionRepository _subscriptions;
         private readonly IProjectRepository _projects;
+        private readonly IGroupRepository _groups;
         private readonly IProjectDocumentRepository _documents;
 
         public PlanLimitService(
             IUserSubscriptionRepository subscriptions,
             IProjectRepository projects,
+            IGroupRepository groups,
             IProjectDocumentRepository documents)
         {
             _subscriptions = subscriptions;
             _projects = projects;
+            _groups = groups;
             _documents = documents;
         }
 
-        public async Task EnsureCanCreateProjectAsync(Guid userId, CancellationToken cancellationToken = default)
+        public Task EnsureCanCreateProjectAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            EnsureCanCreateProjectOrGroupAsync(userId, cancellationToken);
+
+        public async Task EnsureCanCreateProjectOrGroupAsync(Guid userId, CancellationToken cancellationToken = default)
         {
+            await _subscriptions.LockUserForProjectLimitAsync(userId, cancellationToken);
             var limits = await _subscriptions.GetActivePlanLimitsAsync(userId, cancellationToken);
             if (limits?.ProjectLimit is not { } max)
             {
                 return;
             }
 
-            var used = await _projects.CountCountableAsync(userId, cancellationToken);
+            var used = await GetTotalProjectsUsedAsync(userId, cancellationToken);
             if (used >= max)
             {
-                throw new UserFriendlyException(
-                    $"Gói {limits.PlanName} chỉ cho tối đa {max} dự án đang hoạt động (bạn đang có {used}). " +
-                    "Hãy lưu trữ bớt dự án hoặc nâng cấp gói.");
+                throw new UserFriendlyException("You have reached your project and group limit. Archive an existing project or group, or upgrade your subscription.");
             }
         }
 
@@ -62,19 +67,32 @@ namespace METANOIA.Infrastructure.Services
         public async Task<PlanUsageDto> GetUsageAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             var limits = await _subscriptions.GetActivePlanLimitsAsync(userId, cancellationToken);
+            var personalProjectsUsed = await _projects.CountCountableAsync(userId, cancellationToken);
+            var ownedGroupsUsed = await _groups.CountOwnedActiveGroupsAsync(userId, cancellationToken);
+            var totalProjectsUsed = personalProjectsUsed + ownedGroupsUsed;
 
             return new PlanUsageDto
             {
                 PlanName = limits?.PlanName,
                 ProjectLimit = limits?.ProjectLimit,
+                ProjectsUsed = personalProjectsUsed,
+                PersonalProjectsUsed = personalProjectsUsed,
+                OwnedGroupsUsed = ownedGroupsUsed,
+                TotalProjectsUsed = totalProjectsUsed,
+                RemainingProjects = limits?.ProjectLimit is { } projectLimit
+                    ? Math.Max(0, projectLimit - totalProjectsUsed)
+                    : null,
                 StorageLimitMb = limits?.StorageLimitMb,
                 SubscriptionStartAt = limits is null ? null : UtcTime.ToApi(limits.StartAt),
                 SubscriptionEndAt = UtcTime.ToApi(limits?.EndAt),
                 RemainingDays = UtcTime.RemainingDays(limits?.EndAt, DateTime.UtcNow),
-                ProjectsUsed = await _projects.CountCountableAsync(userId, cancellationToken),
                 StorageUsedBytes = await _documents.SumFileBytesByUserAsync(userId, cancellationToken)
             };
         }
+
+        private async Task<int> GetTotalProjectsUsedAsync(Guid userId, CancellationToken cancellationToken) =>
+            await _projects.CountCountableAsync(userId, cancellationToken)
+            + await _groups.CountOwnedActiveGroupsAsync(userId, cancellationToken);
 
         private static string ToMb(long bytes) => (bytes / (double)BytesPerMb).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
     }

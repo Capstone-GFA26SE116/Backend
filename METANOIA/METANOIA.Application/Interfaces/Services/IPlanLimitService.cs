@@ -2,11 +2,14 @@ using METANOIA.Application.Dto;
 
 namespace METANOIA.Application.Interfaces.Services
 {
-    // Hạn mức theo gói đang Active: số dự án và dung lượng file. Không có gói Active thì không chặn.
+    // Hạn mức theo gói đang Active: project cá nhân + group sở hữu và dung lượng file. Không có gói Active thì không chặn.
     // Vượt hạn mức chỉ chặn TẠO MỚI (không xóa gì của người dùng), ví dụ hết kỳ về gói Free khi đang có nhiều dự án.
     public interface IPlanLimitService
     {
-        // Tạo dự án mới, hoặc khôi phục dự án đã lưu trữ
+        // Kiểm tra hạn mức dùng chung trước khi tạo hoặc khôi phục Project/Group.
+        Task EnsureCanCreateProjectOrGroupAsync(Guid userId, CancellationToken cancellationToken = default);
+
+        // Alias giữ tương thích với các caller cũ.
         Task EnsureCanCreateProjectAsync(Guid userId, CancellationToken cancellationToken = default);
 
         // Tải thêm một file dung lượng newBytes

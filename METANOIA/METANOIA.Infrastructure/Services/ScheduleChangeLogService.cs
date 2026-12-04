@@ -15,21 +15,23 @@ namespace METANOIA.Infrastructure.Services
         private readonly IScheduleChangeLogRepository _logRepository;
         private readonly IScheduleSlotRepository _slotRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
         public ScheduleChangeLogService(
             IScheduleChangeLogRepository logRepository,
             IScheduleSlotRepository slotRepository,
-            IUnitOfWork unitOfWork)
+            IUnitOfWork unitOfWork,
+            IProjectArchiveGuard archiveGuard)
         {
             _logRepository = logRepository;
             _slotRepository = slotRepository;
             _unitOfWork = unitOfWork;
+            _archiveGuard = archiveGuard;
         }
 
         public async Task<IReadOnlyList<ScheduleChangeLogDto>> GetChangesAsync(Guid userId, Guid slotId, CancellationToken cancellationToken = default)
         {
             await EnsureSlotOwnedAsync(userId, slotId, cancellationToken);
-
             var logs = await _logRepository.GetBySlotIdAsync(slotId, cancellationToken);
             return logs.Select(ToDto).ToList();
         }
@@ -45,6 +47,11 @@ namespace METANOIA.Infrastructure.Services
         public async Task<ScheduleChangeLogDto> CreateChangeAsync(Guid userId, Guid slotId, ScheduleChangeLogRequestDto request, CancellationToken cancellationToken = default)
         {
             await EnsureSlotOwnedAsync(userId, slotId, cancellationToken);
+            var slot = await _slotRepository.GetByIdForUserAsync(slotId, userId, cancellationToken);
+            if (slot?.TaskId is { } taskId)
+            {
+                await _archiveGuard.EnsureTaskProjectActiveAsync(userId, taskId, cancellationToken);
+            }
 
             if (!AllowedChangeTypes.Contains(request.ChangeType))
             {

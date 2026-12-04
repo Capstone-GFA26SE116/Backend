@@ -203,11 +203,11 @@ namespace METANOIA.Test
             Assert.Equal(c.AdminId, entry.ActorId);
             Assert.Contains("ly-do-kiem-thu", entry.NewValue);
 
-            // Leader (không phải Member) nhận thông báo kèm liên kết tới nhóm
+            // Member nhận thông báo archive và thông báo riêng nếu lịch đang mở bị hủy.
             var notifications = await QueryAsync(factory, db => db.Notifications.AsNoTracking().Where(n => n.GroupId == c.Group.Id && n.Type == "GroupStatusChanged").ToListAsync());
-            var notification = Assert.Single(notifications);
-            Assert.Equal(c.LeaderId, notification.UserId);
-            Assert.Contains("ly-do-kiem-thu", notification.Message);
+            Assert.Equal(2, notifications.Count);
+            Assert.Contains(notifications, n => n.UserId == c.LeaderId);
+            Assert.Contains(notifications, n => n.UserId == c.MemberId);
 
             // Khôi phục
             var restored = await c.Admin.PostAsync($"/api/admin/groups/{c.Group.Id}/restore", null);

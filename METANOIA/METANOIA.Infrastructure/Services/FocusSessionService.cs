@@ -41,6 +41,7 @@ namespace METANOIA.Infrastructure.Services
         private readonly TimeProvider _timeProvider;
         private readonly IScheduleJobService _jobService;
         private readonly ITaskProgressService _progress;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
         public FocusSessionService(
             IFocusSessionRepository sessionRepository,
@@ -50,7 +51,8 @@ namespace METANOIA.Infrastructure.Services
             IUnitOfWork unitOfWork,
             TimeProvider timeProvider,
             IScheduleJobService jobService,
-            ITaskProgressService progress)
+            ITaskProgressService progress,
+            IProjectArchiveGuard archiveGuard)
         {
             _sessionRepository = sessionRepository;
             _slotRepository = slotRepository;
@@ -60,6 +62,7 @@ namespace METANOIA.Infrastructure.Services
             _timeProvider = timeProvider;
             _jobService = jobService;
             _progress = progress;
+            _archiveGuard = archiveGuard;
         }
 
         // ------------------------------------------------------------------ Start
@@ -77,6 +80,7 @@ namespace METANOIA.Infrastructure.Services
 
             var task = await _taskRepository.GetByIdForUserAsync(request.TaskId, userId)
                 ?? throw new NotFoundException("Không tìm thấy task.");
+            await _archiveGuard.EnsureProjectActiveAsync(userId, task.ProjectId);
 
             // Task đã chốt (Done, Skipped) thì không làm tiếp: phải mở lại task trước
             if (StatusRules.IsTerminalTask(task.Status))
@@ -176,6 +180,7 @@ namespace METANOIA.Infrastructure.Services
                 ?? throw new NotFoundException("Không tìm thấy phiên làm việc.");
 
             EnsureOwner(session, userId);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, session.Task.ProjectId);
 
             if (session.EndedAt.HasValue)
             {
@@ -283,6 +288,7 @@ namespace METANOIA.Infrastructure.Services
                 ?? throw new NotFoundException("Không tìm thấy phiên làm việc.");
 
             EnsureOwner(session, userId);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, session.Task.ProjectId);
 
             var isPendingAutoTimeout = session.CaptureMethod == CaptureMethod.AutoTimeout.ToString() && !session.IsConfirmed;
             if (!isPendingAutoTimeout)
@@ -380,6 +386,7 @@ namespace METANOIA.Infrastructure.Services
 
             var task = await _taskRepository.GetByIdForUserAsync(request.TaskId, userId)
                 ?? throw new NotFoundException("Không tìm thấy task.");
+            await _archiveGuard.EnsureProjectActiveAsync(userId, task.ProjectId);
             if (StatusRules.IsTerminalTask(task.Status))
             {
                 throw new UserFriendlyException($"Task đang ở trạng thái '{task.Status}'. Hãy mở lại task trước khi khai báo thời gian.");

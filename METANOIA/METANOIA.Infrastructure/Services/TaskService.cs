@@ -23,15 +23,18 @@ namespace METANOIA.Infrastructure.Services
         private readonly ITaskRepository _taskRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITaskProgressService _progress;
+        private readonly IProjectArchiveGuard _archiveGuard;
 
         public TaskService(
             ITaskRepository taskRepository,
             IUnitOfWork unitOfWork,
-            ITaskProgressService progress)
+            ITaskProgressService progress,
+            IProjectArchiveGuard archiveGuard)
         {
             _taskRepository = taskRepository;
             _unitOfWork = unitOfWork;
             _progress = progress;
+            _archiveGuard = archiveGuard;
         }
 
         public async Task<IReadOnlyList<TaskDto>> GetTasksAsync(Guid userId, Guid projectId, string? status, CancellationToken cancellationToken = default)
@@ -56,6 +59,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<TaskDto> CreateTaskAsync(Guid userId, Guid projectId, TaskRequestDto request, CancellationToken cancellationToken = default)
         {
             await EnsureProjectOwnedAsync(userId, projectId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, projectId, cancellationToken);
             ValidateRequest(request);
             await ValidateReferencesAsync(projectId, request, cancellationToken);
 
@@ -89,6 +93,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task<TaskDto> UpdateTaskAsync(Guid userId, Guid taskId, TaskRequestDto request, CancellationToken cancellationToken = default)
         {
             var task = await GetOwnedTaskAsync(userId, taskId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, task.ProjectId, cancellationToken);
             ValidateRequest(request);
             await ValidateReferencesAsync(task.ProjectId, request, cancellationToken);
 
@@ -140,6 +145,7 @@ namespace METANOIA.Infrastructure.Services
         public async Task DeleteTaskAsync(Guid userId, Guid taskId, CancellationToken cancellationToken = default)
         {
             var task = await GetOwnedTaskAsync(userId, taskId, cancellationToken);
+            await _archiveGuard.EnsureProjectActiveAsync(userId, task.ProjectId, cancellationToken);
 
             if (await _taskRepository.HasHistoryAsync(taskId, cancellationToken))
             {

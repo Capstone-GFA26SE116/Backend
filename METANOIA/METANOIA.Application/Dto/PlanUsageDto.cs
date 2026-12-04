@@ -12,6 +12,15 @@ namespace METANOIA.Application.Dto
         // Dự án đang hoạt động, không tính dự án lưu trữ và dự án "Cá nhân" mặc định
         public int ProjectsUsed { get; set; }
 
+        public int PersonalProjectsUsed { get; set; }
+
+        public int OwnedGroupsUsed { get; set; }
+
+        public int TotalProjectsUsed { get; set; }
+
+        // null when the active plan has no project/group limit.
+        public int? RemainingProjects { get; set; }
+
         // null: không giới hạn số dự án
         public int? ProjectLimit { get; set; }
 

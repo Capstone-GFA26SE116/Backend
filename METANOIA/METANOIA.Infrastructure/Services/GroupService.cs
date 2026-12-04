@@ -20,19 +20,25 @@ namespace METANOIA.Infrastructure.Services
         private readonly IGroupAccessService _access;
         private readonly IUnitOfWork _unitOfWork;
         private readonly GroupSlotCleanup _slotCleanup;
+        private readonly GroupArchiveWorkflow _archiveWorkflow;
+        private readonly IPlanLimitService _planLimits;
 
         public GroupService(
             IGroupRepository groups,
             IGroupWorkRepository work,
             IGroupAccessService access,
             IUnitOfWork unitOfWork,
-            GroupSlotCleanup slotCleanup)
+            GroupSlotCleanup slotCleanup,
+            GroupArchiveWorkflow archiveWorkflow,
+            IPlanLimitService planLimits)
         {
             _groups = groups;
             _work = work;
             _access = access;
             _unitOfWork = unitOfWork;
             _slotCleanup = slotCleanup;
+            _archiveWorkflow = archiveWorkflow;
+            _planLimits = planLimits;
         }
 
         public async Task<IReadOnlyList<GroupDto>> GetMyGroupsAsync(Guid userId, bool includeArchived, CancellationToken cancellationToken = default)
@@ -61,17 +67,21 @@ namespace METANOIA.Infrastructure.Services
             };
             ApplyRequest(group, request);
 
-            await _groups.AddGroupAsync(group, cancellationToken);
-            await _groups.AddMemberAsync(new GroupMember
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                Id = Guid.NewGuid(),
-                GroupId = group.Id,
-                UserId = userId,
-                Role = GroupRoles.Leader,
-                JoinedAt = now
+                await _planLimits.EnsureCanCreateProjectOrGroupAsync(userId, cancellationToken);
+                await _groups.AddGroupAsync(group, cancellationToken);
+                await _groups.AddMemberAsync(new GroupMember
+                {
+                    Id = Guid.NewGuid(),
+                    GroupId = group.Id,
+                    UserId = userId,
+                    Role = GroupRoles.Leader,
+                    JoinedAt = now
+                }, cancellationToken);
+                await _work.AddActivityAsync(GroupRules.Log(group.Id, userId, GroupEntityTypes.Group, group.Id, "Created", null, group.Name), cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
             }, cancellationToken);
-            await _work.AddActivityAsync(GroupRules.Log(group.Id, userId, GroupEntityTypes.Group, group.Id, "Created", null, group.Name), cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return ToDto(group, GroupRoles.Leader, 1);
         }
@@ -201,11 +211,21 @@ namespace METANOIA.Infrastructure.Services
                     : "Nhóm đang hoạt động, không cần khôi phục.");
             }
 
+            if (newStatus == GroupStatuses.Archived)
+            {
+                await _archiveWorkflow.ArchiveAsync(access.Group, userId, "Archived", newStatus, cancellationToken);
+                return ToDto(access.Group, access.Role, await _groups.CountMembersAsync(groupId, cancellationToken));
+            }
+
             var oldStatus = access.Group.Status;
-            access.Group.Status = newStatus;
-            await _work.AddActivityAsync(GroupRules.Log(groupId, userId, GroupEntityTypes.Group, groupId,
-                newStatus == GroupStatuses.Archived ? "Archived" : "Restored", oldStatus, newStatus), cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _planLimits.EnsureCanCreateProjectOrGroupAsync(userId, cancellationToken);
+                access.Group.Status = newStatus;
+                await _work.AddActivityAsync(GroupRules.Log(groupId, userId, GroupEntityTypes.Group, groupId,
+                    "Restored", oldStatus, newStatus), cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }, cancellationToken);
 
             return ToDto(access.Group, access.Role, await _groups.CountMembersAsync(groupId, cancellationToken));
         }
@@ -216,12 +236,13 @@ namespace METANOIA.Infrastructure.Services
             var member = await _groups.GetMemberAsync(groupId, memberUserId, cancellationToken)
                 ?? throw new NotFoundException("Không tìm thấy thành viên trong nhóm.");
 
-            if (member.Role == GroupRoles.Leader && await _groups.CountLeadersAsync(groupId, cancellationToken) <= 1)
+            var archived = (await _groups.GetGroupAsync(groupId, cancellationToken))?.Status == GroupStatuses.Archived;
+            if (!archived && member.Role == GroupRoles.Leader && await _groups.CountLeadersAsync(groupId, cancellationToken) <= 1)
             {
                 throw new UserFriendlyException("Bạn là Leader cuối cùng của nhóm. Hãy chọn Leader khác trước khi rời hoặc xóa.");
             }
 
-            var cleared = await _groups.ClearAssignmentsAsync(groupId, memberUserId, cancellationToken);
+            var cleared = archived ? 0 : await _groups.ClearAssignmentsAsync(groupId, memberUserId, cancellationToken);
 
             // Phiên bấm giờ đang chạy của người đó trong nhóm này được dừng, nếu không nó treo mãi và chặn họ bấm giờ ở nhóm khác
             var running = await _work.GetRunningFocusSessionAsync(memberUserId, cancellationToken);
@@ -233,7 +254,9 @@ namespace METANOIA.Infrastructure.Services
             }
 
             // Người rời nhóm không còn thấy việc của nhóm: hủy các slot chưa bắt đầu của họ trong nhóm
-            var cleanup = await _slotCleanup.StageAllOfUserInGroupAsync(groupId, memberUserId, cancellationToken);
+            var cleanup = archived
+                ? new GroupSlotCleanup.Result()
+                : await _slotCleanup.StageAllOfUserInGroupAsync(groupId, memberUserId, cancellationToken);
 
             _groups.RemoveMember(member);
             await _work.AddActivityAsync(GroupRules.Log(groupId, actorId, GroupEntityTypes.Member, memberUserId, action,
