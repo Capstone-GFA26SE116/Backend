@@ -1,0 +1,41 @@
+# Visual Studio / IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# .NET build outputs
+**/bin/
+**/obj/
+
+# Build artifacts
+*.exe
+*.dll
+*.pdb
+*.cache
+
+# NuGet
+packages/
+*.nupkg
+*.snupkg
+project.lock.json
+
+# Generated files
+*.generated.cs
+
+# Logs / temp
+*.log
+*.tmp
+
+# Secrets / local configuration
+secrets.json
+appsettings.json
+appsettings.*.json
+appsettings.Development.json
+!appsettings.example.json
+
+# OS
+.DS_Store
+Thumbs.db
+.vs/

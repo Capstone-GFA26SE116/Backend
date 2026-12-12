@@ -1,0 +1,40 @@
+name: Deploy .NET Core App to Azure Web App
+
+on:
+  push:
+    branches:
+      - develop
+
+env:
+  AZURE_WEBAPP_NAME: metanoia-backend-core
+  DOTNET_VERSION: '8.0.x'
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET Core SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # Trỏ thẳng tới file .csproj của Web API
+      - name: Restore dependencies
+        run: dotnet restore METANOIA/METANOIA/METANOIA.csproj
+
+      - name: Build app
+        run: dotnet build METANOIA/METANOIA/METANOIA.csproj --configuration Release --no-restore
+
+      - name: Publish app
+        run: dotnet publish METANOIA/METANOIA/METANOIA.csproj -c Release -o ./publish
+
+      - name: Deploy to Azure Web App
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: ./publish
