@@ -27,8 +27,22 @@ namespace METANOIA.Controllers
             return Ok(await _planService.GetPlansAsync(includeInactive: User.IsInRole(AdminRole), cancellationToken));
         }
 
+        [AllowAnonymous]
+        [HttpGet("Guests")]
+        public async Task<ActionResult<IReadOnlyList<SubscriptionPlanDto>>> GetPlansForGuest(CancellationToken cancellationToken)
+        {
+            return Ok(await _planService.GetPlansAsync(includeInactive: User.IsInRole(AdminRole), cancellationToken));
+        }
+
         [HttpGet("{planId:guid}")]
         public async Task<ActionResult<SubscriptionPlanDto>> GetPlan(Guid planId, CancellationToken cancellationToken)
+        {
+            return Ok(await _planService.GetPlanAsync(planId, cancellationToken));
+        }
+
+        [AllowAnonymous]
+        [HttpGet("Guests/{planId:guid}")]
+        public async Task<ActionResult<SubscriptionPlanDto>> GetPlanDetailsForGuest(Guid planId, CancellationToken cancellationToken)
         {
             return Ok(await _planService.GetPlanAsync(planId, cancellationToken));
         }
