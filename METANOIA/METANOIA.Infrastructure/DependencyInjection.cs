@@ -27,6 +27,7 @@ namespace METANOIA.Infrastructure
             services.AddScoped<IUserSetupRepository, UserSetupRepository>();
             services.AddScoped<IUserInitializationService, UserInitializationService>();
             services.AddScoped<IMeService, MeService>();
+            services.AddScoped<IReviewMemoryService, ReviewMemoryService>();
             services.AddScoped<IAdminUserRepository, AdminUserRepository>();
             services.AddScoped<IAdminUserService, AdminUserService>();
             services.AddScoped<IAiUsageRepository, AiUsageRepository>();

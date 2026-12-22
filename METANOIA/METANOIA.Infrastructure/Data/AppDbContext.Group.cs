@@ -28,6 +28,16 @@ public partial class AppDbContext
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ScheduleReviewMemory>(entity =>
+        {
+            entity.ToTable("ScheduleReviewMemory");
+            entity.HasKey(m => m.UserId);
+            entity.HasOne<User>().WithOne().HasForeignKey<ScheduleReviewMemory>(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(m => m.Version).IsConcurrencyToken();
+            entity.Property(m => m.Votes).HasColumnType("jsonb");
+        });
+
         // Chat nhóm: cột GroupId thêm vào bảng ChatConversation có sẵn (docs/sql/008_chat_group.sql). Xóa nhóm thì xóa chat của nhóm
         modelBuilder.Entity<ChatConversation>(entity =>
         {
